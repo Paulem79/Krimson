@@ -29,7 +29,7 @@ Any contribution is welcome!
 - [x] Custom sounds (variants, streaming)
 - [x] Hand-drawn bitmap fonts and animated titles
 - [ ] Custom GUI
-- [x] Custom UI
+- [x] Custom HUD
 - [x] Custom items
 - [ ] Custom enchantments?
 - [ ] Split into modules
