@@ -28,8 +28,8 @@ Any contribution is welcome!
   - [x] Bosses (entrance, boss bar, music, phases, death)
 - [x] Custom sounds (variants, streaming)
 - [x] Hand-drawn bitmap fonts and animated titles
-- [x] Custom GUI
-- [ ] Custom UI
+- [ ] Custom GUI
+- [x] Custom UI
 - [x] Custom items
 - [ ] Custom enchantments?
 - [ ] Split into modules
