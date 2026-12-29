@@ -18,10 +18,16 @@ Any contribution is welcome!
     - [x] "Custom" textures
     - [x] Custom animations
     - [x] "Custom" sounds
-  - [ ] Blockbench (some calculations errors)
+  - [x] Blockbench (cubes only, no meshes nor Molang)
     - [x] Custom textures
-    - [x] Custom animations
-- [x] Custom sounds
+    - [x] Custom animations, blended and layered
+    - [x] Sound, particle and instruction keyframes
+    - [x] Locators
+- [x] Custom mobs
+  - [x] Keyframed attacks
+  - [x] Bosses (entrance, boss bar, music, phases, death)
+- [x] Custom sounds (variants, streaming)
+- [x] Hand-drawn bitmap fonts and animated titles
 - [ ] Custom UI (more support for positioning and something else?)
 - [x] Custom items
 - [ ] Custom enchantments?
@@ -31,12 +37,46 @@ Any contribution is welcome!
 - [ ] Ensure two and more plugins using Krimson don't conflict
 - [ ] Custom (easy!) recipes
 
-## Known issues
-- Entities lose their behaviour and model on restart.
+## Animated mobs and bosses
+
+Drop a `.bbmodel` in `assets/<namespace>/`, and time everything in Blockbench: sound and particle keyframes play on their
+own, and instruction keyframes call your code. Animations named `idle`, `walk`, `attack`, `hurt` and `death` are picked up
+automatically.
+
+```java
+MobAttack slash = MobAttack.builder("slash") // the animation's name
+        .range(0, 6).cooldown(30)
+        // Runs on the "hit" instruction keyframe: retiming the animation never needs a change in code
+        .on("hit", attack -> attack.damage(attack.inCone(5.5, 150), 11, 0.9, 0.3))
+        .build();
+
+CustomMobs.register("my_boss", key -> CustomMobType.builder(key, IronGolem.class)
+        .model(MY_MODEL.getKey(), 1.25F)
+        .attribute(Attribute.MAX_HEALTH, 400.0)
+        .ai(() -> List.of(
+                new TargetNearestPlayerGoal(0, 48.0),
+                new AttackPatternGoal(1, 1.0, 12, List.of(slash))))
+        .boss(BossSettings.builder(Component.text("My boss"))
+                .phase(0.5, boss -> boss.mob().playAction("roar"))
+                .build())
+        .build());
+```
+
+For a complete fight (entrance, hand-drawn title, music, six attacks, phases and death), see
+[`CrimsonTyrant`](src/main/java/net/paulem/krimsontest/mobs/tyrant/CrimsonTyrant.java), and try it with
+`/custommob spawn crimson_tyrant`.
 
 ## Showcases
+![Karmazoth, the Crimson Tyrant, firing shards from its halo](assets/crimson-tyrant.webp)
 ![Screenshot of the custom block, BDEngine and custom UI](assets/block-bdengine-ui.png)
 ![Screenshot of blockbench loader, almost finished](assets/blockbench-almost-finished.png)
+
+---
+
+## Credits
+
+The Crimson Tyrant's voice (`tyrant_roar`, `tyrant_growl_*`, `tyrant_hurt_*`, `tyrant_death`) is made from
+[80 CC0 creature SFX](https://opengameart.org/content/80-cc0-creature-sfx) by rubberduck, released under CC0.
 
 ---
 
