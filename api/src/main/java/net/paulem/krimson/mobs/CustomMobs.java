@@ -13,13 +13,10 @@ import org.bukkit.entity.Mob;
  * public static final CustomMobType<Horse> GIRAFFE = CustomMobs.register("giraffe",
  *     key -> CustomMobType.builder(key, Horse.class)
  *         .model(new NamespacedKey("myplugin", "giraffe"))
- *         .animation("idle", "idle").animation("walk", "walk")
  *         .attribute(Attribute.MAX_HEALTH, 20.0).attribute(Attribute.MOVEMENT_SPEED, 0.28)
- *         .ai((mob, goals, targets) -> {
- *             goals.addGoal(1, new FloatGoal(mob));
- *             goals.addGoal(2, new WaterAvoidingRandomStrollGoal(mob, 1.0));
- *             goals.addGoal(3, new RandomLookAroundGoal(mob));
- *         })
+ *         .ai(() -> List.of(
+ *             new FloatGoal(0),
+ *             new WanderGoal(1, 1.0)))
  *         .build());
  *
  * CustomMobs.spawn(GIRAFFE, player.getLocation());
@@ -53,9 +50,21 @@ public final class CustomMobs {
             java.util.function.Function<NamespacedKey, CustomMobType<T>> factory) {
         NamespacedKey identifier = new NamespacedKey(KrimsonPlugin.getInstance(), key);
         CustomMobType<T> type = factory.apply(identifier);
+        warnAboutMissingAnimations(type);
         REGISTRY.register(type);
         KrimsonPlugin.getInstance().getLogger().info("Registered custom mob: " + identifier.getKey());
         return type;
+    }
+
+    /** Better told at startup than discovered as a mob frozen in place. */
+    private static void warnAboutMissingAnimations(CustomMobType<?> type) {
+        type.animations().forEach((state, animation) -> {
+            if (type.findAnimation(state) == null) {
+                KrimsonPlugin.getInstance().getLogger().warning(type.getKey() + ": no animation \""
+                        + animation + "\" for state \"" + state + "\" in model " + type.modelKey()
+                        + ". It has: " + String.join(", ", type.model().getModel().animations.keySet()));
+            }
+        });
     }
 
     public static <T extends Mob> CustomMobInstance spawn(CustomMobType<T> type, Location location) {

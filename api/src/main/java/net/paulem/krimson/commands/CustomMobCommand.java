@@ -2,9 +2,11 @@ package net.paulem.krimson.commands;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.paulem.krimson.KrimsonPlugin;
 import net.paulem.krimson.mobs.CustomMobInstance;
 import net.paulem.krimson.mobs.CustomMobType;
 import net.paulem.krimson.mobs.CustomMobs;
+import net.paulem.krimson.models.blockbench.anim.BbAnimation;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
@@ -17,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** {@code /custommob} — spawn, animate and clean up custom mobs. */
 public final class CustomMobCommand implements CommandExecutor, TabCompleter {
@@ -25,9 +28,6 @@ public final class CustomMobCommand implements CommandExecutor, TabCompleter {
 
     /** Radius, in blocks, used to find the custom mob a player is standing next to. */
     private static final double NEAREST_RADIUS = 16.0D;
-
-    /** Default duration of a manually triggered animation, in seconds. */
-    private static final float DEFAULT_ANIM_SECONDS = 1.0F;
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
@@ -71,7 +71,7 @@ public final class CustomMobCommand implements CommandExecutor, TabCompleter {
                 if (type == null) {
                     return true;
                 }
-                CustomMobInstance instance = spawnUnchecked(type, player.getLocation());
+                CustomMobInstance instance = spawnUnchecked(type, inFrontOf(player));
                 reply(sender, "Mob " + type.getKey() + " apparu (uuid "
                         + shortId(instance) + (type.isBoss() ? ", boss" : "") + ").");
             }
@@ -84,7 +84,7 @@ public final class CustomMobCommand implements CommandExecutor, TabCompleter {
                 if (instance == null) {
                     return true;
                 }
-                float seconds = DEFAULT_ANIM_SECONDS;
+                Float seconds = null; // by default, the animation's own length
                 if (args.length >= 3) {
                     try {
                         seconds = Float.parseFloat(args[2]);
@@ -98,11 +98,14 @@ public final class CustomMobCommand implements CommandExecutor, TabCompleter {
                 switch (requested.toLowerCase(Locale.ROOT)) {
                     case "attack" -> instance.triggerAttack();
                     case "hurt" -> instance.triggerHurt();
-                    case "death" -> instance.triggerDeath();
+                    case "death" -> instance.entity().setHealth(0.0);
                     default -> {
-                        String animation = instance.type().animations()
-                                .getOrDefault(requested.toLowerCase(Locale.ROOT), requested);
-                        instance.triggerCustomAnimation(animation, seconds);
+                        float played = seconds == null ? instance.animation().playAction(requested)
+                                : instance.animation().playAction(requested, seconds);
+                        if (played <= 0.0F) {
+                            reply(sender, "Animation introuvable: " + requested + ". Essayez /custommob list");
+                            return true;
+                        }
                     }
                 }
                 reply(sender, "Animation " + requested + " déclenchée sur " + shortId(instance) + ".");
@@ -193,7 +196,8 @@ public final class CustomMobCommand implements CommandExecutor, TabCompleter {
     }
 
     private static CustomMobType<?> typeOrNull(String key) {
-        NamespacedKey namespacedKey = NamespacedKey.fromString(key);
+        // Without a namespace, it can only be one of the plugin's own.
+        NamespacedKey namespacedKey = NamespacedKey.fromString(key, KrimsonPlugin.getInstance());
         if (namespacedKey == null) return null;
         return CustomMobs.REGISTRY.getOrNull(namespacedKey);
     }
@@ -215,15 +219,25 @@ public final class CustomMobCommand implements CommandExecutor, TabCompleter {
     }
 
     private void replyAnimations(CommandSender sender, CustomMobType<?> type) {
-        if (type.animations().isEmpty()) {
-            reply(sender, type.getKey() + " n'a aucune animation déclarée.");
-            return;
-        }
+        Map<String, BbAnimation> animations = type.model().getModel().animations;
         StringBuilder builder = new StringBuilder(
-                type.animations().size() + " animation(s) pour " + type.getKey() + ":");
+                animations.size() + " animation(s) pour " + type.getKey() + ":");
+        animations.forEach((name, animation) -> builder.append("\n  ").append(name)
+                .append(String.format(" (%.2fs, %s)", animation.length,
+                        animation.loopMode.name().toLowerCase(Locale.ROOT))));
         type.animations().forEach((state, animation) ->
                 builder.append("\n  ").append(state).append(" → ").append(animation));
         reply(sender, builder.toString());
+    }
+
+    /** A few steps ahead of the player, facing them. */
+    private static Location inFrontOf(Player player) {
+        Location location = player.getLocation();
+        double yaw = Math.toRadians(location.getYaw());
+        location.add(-Math.sin(yaw) * 6.0, 0.0, Math.cos(yaw) * 6.0);
+        location.setYaw(location.getYaw() + 180.0F);
+        location.setPitch(0.0F);
+        return location;
     }
 
     private static String shortId(CustomMobInstance instance) {
@@ -249,7 +263,7 @@ public final class CustomMobCommand implements CommandExecutor, TabCompleter {
             if (sub.equals("anim") && sender instanceof Player player) {
                 CustomMobInstance instance = nearest(player);
                 if (instance == null) return Collections.emptyList();
-                List<String> states = new ArrayList<>(instance.type().animations().keySet());
+                List<String> states = new ArrayList<>(instance.type().model().getModel().animations.keySet());
                 for (String builtin : List.of("attack", "hurt", "death")) {
                     if (!states.contains(builtin)) {
                         states.add(builtin);

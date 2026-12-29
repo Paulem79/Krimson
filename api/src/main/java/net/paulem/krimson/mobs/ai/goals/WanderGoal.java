@@ -17,8 +17,7 @@ public final class WanderGoal implements KrimsonGoal {
     private final int priority;
     private final double speed;
     private final double radius;
-    private long cooldownUntilTick;
-    private int tick;
+    private long nextStrollMillis;
 
     public WanderGoal(int priority, double speed) {
         this(priority, speed, 10.0);
@@ -42,12 +41,12 @@ public final class WanderGoal implements KrimsonGoal {
 
     @Override
     public boolean canUse(Mob mob) {
-        return mob.getTarget() == null && tick >= cooldownUntilTick;
+        return mob.getTarget() == null && System.currentTimeMillis() >= nextStrollMillis;
     }
 
     @Override
     public boolean canContinueToUse(Mob mob) {
-        return mob.getTarget() == null && !mob.getPathfinder().hasPath();
+        return mob.getTarget() == null && mob.getPathfinder().hasPath();
     }
 
     @Override
@@ -63,15 +62,8 @@ public final class WanderGoal implements KrimsonGoal {
     }
 
     @Override
-    public void tick(Mob mob, float deltaSeconds) {
-        tick++;
-        if (!mob.getPathfinder().hasPath()) {
-            cooldownUntilTick = tick + 40 + ThreadLocalRandom.current().nextInt(60);
-        }
-    }
-
-    @Override
     public void stop(Mob mob) {
         mob.getPathfinder().stopPathfinding();
+        nextStrollMillis = System.currentTimeMillis() + 2000 + ThreadLocalRandom.current().nextInt(3000);
     }
 }

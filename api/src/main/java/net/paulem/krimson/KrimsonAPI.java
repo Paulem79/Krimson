@@ -17,7 +17,9 @@ import org.bukkit.block.Block;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.plugin.PluginManager;
@@ -111,7 +113,7 @@ public class KrimsonAPI<T extends KrimsonPlugin<T>> implements Listener {
             krimsonCommand.setTabCompleter(krimsonCommandInstance);
 
             PluginCommand standCommand = plugin.getCommand("stand");
-            StandCommand standCommandInstance = new StandCommand(plugin);
+            StandCommand standCommandInstance = new StandCommand();
             standCommand.setExecutor(standCommandInstance);
             standCommand.setTabCompleter(standCommandInstance);
 
@@ -164,7 +166,17 @@ public class KrimsonAPI<T extends KrimsonPlugin<T>> implements Listener {
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        VirtualEntityManager.getInstance().handleQuit(event.getPlayer().getUniqueId());
+        VirtualEntityManager.getInstance().forgetViewer(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        VirtualEntityManager.getInstance().forgetViewer(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
+    public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
+        VirtualEntityManager.getInstance().forgetViewer(event.getPlayer().getUniqueId());
     }
 
     public Logger getLogger() {

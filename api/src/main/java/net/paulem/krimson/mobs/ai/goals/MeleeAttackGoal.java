@@ -78,9 +78,7 @@ public final class MeleeAttackGoal implements KrimsonGoal {
 
         double distanceSquared = mob.getEyeLocation().distanceSquared(target.getEyeLocation());
         if (distanceSquared <= attackRangeSquared) {
-            double damage = attackDamage(mob);
-            target.damage(damage, mob);
-            triggerAttackAnimation(mob);
+            attack(mob, target);
             ticksUntilNextAttack = attackCooldownTicks;
         }
     }
@@ -95,10 +93,17 @@ public final class MeleeAttackGoal implements KrimsonGoal {
         return attribute != null ? attribute.getValue() : 1.0;
     }
 
-    private static void triggerAttackAnimation(Mob mob) {
+    private void attack(Mob mob, LivingEntity target) {
         CustomMobInstance instance = CustomMobs.manager().instanceOf(mob);
-        if (instance != null) {
-            instance.triggerAttack();
+        if (instance == null) {
+            return;
         }
+        // Lands with the animation when it says when, and can then still be dodged.
+        instance.triggerAttack(() -> {
+            double reach = attackRangeSquared * 1.5;
+            if (target.isValid() && mob.getEyeLocation().distanceSquared(target.getEyeLocation()) <= reach) {
+                target.damage(attackDamage(mob), mob);
+            }
+        });
     }
 }

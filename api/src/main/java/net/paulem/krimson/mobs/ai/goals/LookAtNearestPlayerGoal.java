@@ -2,6 +2,7 @@ package net.paulem.krimson.mobs.ai.goals;
 
 import net.paulem.krimson.mobs.ai.GoalCategory;
 import net.paulem.krimson.mobs.ai.KrimsonGoal;
+import net.paulem.krimson.mobs.ai.Targeting;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 
@@ -27,36 +28,14 @@ public final class LookAtNearestPlayerGoal implements KrimsonGoal {
 
     @Override
     public boolean canUse(Mob mob) {
-        return nearestPlayer(mob) != null;
+        return Targeting.nearestPlayer(mob, range) != null;
     }
 
     @Override
     public void tick(Mob mob, float deltaSeconds) {
-        Player player = nearestPlayer(mob);
+        Player player = Targeting.nearestPlayer(mob, range);
         if (player != null) {
             mob.lookAt(player, 10.0F, 40.0F);
         }
-    }
-
-    private Player nearestPlayer(Mob mob) {
-        Player nearest = null;
-        double nearestDistance = range * range;
-        for (Player player : mob.getWorld().getPlayers()) {
-            if (!isTargetable(player)) {
-                continue;
-            }
-            double distance = player.getLocation().distanceSquared(mob.getLocation());
-            if (distance <= nearestDistance) {
-                nearestDistance = distance;
-                nearest = player;
-            }
-        }
-        return nearest;
-    }
-
-    private static boolean isTargetable(Player player) {
-        return player.isValid() && !player.isDead()
-                && player.getGameMode() != org.bukkit.GameMode.SPECTATOR
-                && player.getGameMode() != org.bukkit.GameMode.CREATIVE;
     }
 }

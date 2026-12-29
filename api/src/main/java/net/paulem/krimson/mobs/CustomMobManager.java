@@ -1,15 +1,14 @@
 package net.paulem.krimson.mobs;
 
-import net.paulem.krimson.mobs.boss.BossController;
-import net.paulem.krimson.models.Models;
-import net.paulem.krimson.models.blockbench.BlockbenchDisplayModel;
 import net.paulem.krimson.models.blockbench.rig.ModelInstance;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.Attributable;
 import org.bukkit.craftbukkit.entity.CraftMob;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mob;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -39,6 +38,10 @@ public final class CustomMobManager {
         }
         lastTickNanos = System.nanoTime();
         task = plugin.getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
+        // Entities of chunks that were loaded before the plugin, e.g. on a reload.
+        for (World world : plugin.getServer().getWorlds()) {
+            world.getEntities().forEach(this::restore);
+        }
     }
 
     public void stop() {
@@ -57,18 +60,11 @@ public final class CustomMobManager {
         float delta = Math.min(0.25F, (now - lastTickNanos) / 1.0E9F);
         lastTickNanos = now;
 
-        List<UUID> gone = new ArrayList<>();
-        for (Map.Entry<UUID, CustomMobInstance> entry : instances.entrySet()) {
-            CustomMobInstance instance = entry.getValue();
-            if (!instance.entity().isValid() || instance.rig().isBroken()) {
-                gone.add(entry.getKey());
-                continue;
-            }
-            instance.tick(delta);
-        }
-        for (UUID id : gone) {
-            CustomMobInstance instance = instances.remove(id);
-            if (instance != null) {
+        // Over a copy: attacks and phases may well spawn or remove custom mobs.
+        for (CustomMobInstance instance : new ArrayList<>(instances.values())) {
+            boolean lost = !instance.isDying() && !instance.entity().isValid();
+            if (lost || instance.rig().isBroken() || !instance.tick(delta)) {
+                instances.remove(instance.entity().getUniqueId(), instance);
                 instance.disposeVisuals();
             }
         }
@@ -93,7 +89,11 @@ public final class CustomMobManager {
         T mob = world.spawn(location, type.mobClass(), CreatureSpawnEvent.SpawnReason.CUSTOM, entity -> {
             entity.setInvisible(true); // the vanilla body is hidden; the rig is what's actually seen
             entity.setPersistent(true);
-            KrimsonGoalAccess.clearVanillaGoals(((CraftMob) entity).getHandle()); // Krimson's own AI drives the mob from here, not vanilla's
+            entity.setRemoveWhenFarAway(false);
+            entity.setSilent(type.silent());
+            entity.customName(type.name());
+            entity.setCustomNameVisible(false);
+            entity.setBodyYaw(location.getYaw()); // the rig follows the body, which vanilla spawns facing anywhere
 
             if (type.onSpawn() != null) {
                 type.onSpawn().accept(entity);
@@ -113,19 +113,47 @@ public final class CustomMobManager {
         mob.getPersistentDataContainer().set(
                 MobKeys.MOB_TYPE.key(), MobKeys.MOB_TYPE.type(), type.getKey().toString());
 
-        BlockbenchDisplayModel model = (BlockbenchDisplayModel) Models.REGISTRY.getOrThrow(type.modelKey());
-        ModelInstance rig = model.spawn(location.clone());
+        return attach(type, mob, true);
+    }
+
+    /**
+     * Gives an entity its custom brain and body. Goals and rigs are not saved with the
+     * entity, so this also runs every time one comes back with its chunk.
+     */
+    private CustomMobInstance attach(CustomMobType<?> type, Mob mob, boolean freshlySpawned) {
+        KrimsonGoalAccess.clearVanillaGoals(((CraftMob) mob).getHandle()); // Krimson's own AI drives the mob from here, not vanilla's
+
+        ModelInstance rig = type.model().spawn(mob.getLocation());
+        rig.setOwnerTicked(true);
         rig.setScale(type.modelScale());
+        rig.setViewRadius(type.viewRadius());
 
-        BossController boss = null;
-        if (type.isBoss()) {
-            boss = new BossController(mob, type.bossSettings());
-        }
-
-        CustomMobInstance instance = new CustomMobInstance(
-                type, mob, rig, boss, new net.paulem.krimson.mobs.ai.KrimsonGoalSelector(type.aiGoals()));
+        CustomMobInstance instance = new CustomMobInstance(type, mob, rig, freshlySpawned);
         instances.put(mob.getUniqueId(), instance);
         return instance;
+    }
+
+    /** Takes back a custom mob that was saved with the world; does nothing for other entities. */
+    public void restore(Entity entity) {
+        String savedType = entity.getPersistentDataContainer().get(MobKeys.MOB_TYPE.key(), MobKeys.MOB_TYPE.type());
+        if (savedType == null || !(entity instanceof Mob mob) || isCustomMob(entity) || mob.isDead()) {
+            return;
+        }
+        NamespacedKey key = NamespacedKey.fromString(savedType);
+        CustomMobType<?> type = key == null ? null : CustomMobs.REGISTRY.getOrNull(key);
+        if (type == null) {
+            plugin.getLogger().warning("Unknown custom mob type " + savedType + ", left as a plain "
+                    + entity.getType().getKey());
+            return;
+        }
+        attach(type, mob, false);
+    }
+
+    /** Hands a mob that just died over to its death animation. */
+    public void handleDeath(CustomMobInstance instance) {
+        instance.triggerDeath();
+        // The invisible corpse would otherwise linger for a second and puff into smoke.
+        plugin.getServer().getScheduler().runTask(plugin, instance.entity()::remove);
     }
 
     private void applyAttributes(org.bukkit.entity.Mob mob, CustomMobType<?> type) {

@@ -9,6 +9,7 @@ import com.github.retrooper.packetevents.util.Quaternion4f;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.util.Vector3f;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
 import org.bukkit.Location;
 import org.joml.Matrix4f;
@@ -115,7 +116,11 @@ public final class VirtualDisplayEntity extends VirtualEntity {
     public void setTransformationMatrix(Matrix4f matrix) {
         org.joml.Vector3f t = matrix.getTranslation(new org.joml.Vector3f());
         org.joml.Vector3f s = matrix.getScale(new org.joml.Vector3f());
-        Quaternionf rotation = matrix.getNormalizedRotation(new Quaternionf());
+        // A matrix scaled to nothing has no rotation: extracting one yields NaN, which the
+        // client would keep interpolating from.
+        Quaternionf rotation = s.x * s.y * s.z < 1.0E-12F
+                ? new Quaternionf()
+                : matrix.getUnnormalizedRotation(new Quaternionf());
 
         this.translation = new Vector3f(t.x, t.y, t.z);
         this.scale = new Vector3f(s.x, s.y, s.z);
@@ -130,9 +135,25 @@ public final class VirtualDisplayEntity extends VirtualEntity {
                 new Vector3d(location.getX(), location.getY(), location.getZ()),
                 location.getPitch(), location.getYaw(), location.getYaw(),
                 0, java.util.Optional.empty()));
-        packets.add(new com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata(
-                entityId, metadata()));
+        packets.add(new WrapperPlayServerEntityMetadata(entityId, metadata()));
         return packets;
+    }
+
+    /** The transformation alone: all an animated display needs from one frame to the next. */
+    public PacketWrapper<?> transformationPacket() {
+        List<EntityData<?>> data = new ArrayList<>(4);
+        data.add(new EntityData(IDX_INTERPOLATION_DELAY, EntityDataTypes.INT, interpolationDelay));
+        data.add(new EntityData(IDX_TRANSLATION, EntityDataTypes.VECTOR3F, translation));
+        data.add(new EntityData(IDX_SCALE, EntityDataTypes.VECTOR3F, scale));
+        data.add(new EntityData(IDX_LEFT_ROTATION, EntityDataTypes.QUATERNION, leftRotation));
+        return new WrapperPlayServerEntityMetadata(entityId, data);
+    }
+
+    /** The displayed item alone, e.g. after changing its tint. */
+    public PacketWrapper<?> itemPacket() {
+        List<EntityData<?>> data = new ArrayList<>(1);
+        data.add(new EntityData(IDX_ITEM_STACK, EntityDataTypes.ITEMSTACK, itemStack));
+        return new WrapperPlayServerEntityMetadata(entityId, data);
     }
 
     /** Re-sends every metadata field for this display (used on spawn, and callable for a full refresh). */

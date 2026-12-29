@@ -60,8 +60,12 @@ public final class VirtualEntityManager {
         entities.remove(entity.entityId());
     }
 
-    /** Drops a player from every tracked entity's viewer set without sending packets (e.g. on quit). */
-    public void handleQuit(UUID playerId) {
+    /**
+     * Drops a player from every tracked entity's viewer set without sending packets, for when
+     * their client has forgotten its entities by itself: on quit, but also on respawn and on
+     * changing world. Those still in range are shown the entity again on the next tick.
+     */
+    public void forgetViewer(UUID playerId) {
         for (VirtualEntity entity : entities.values()) {
             entity.dropViewer(playerId);
         }
@@ -76,7 +80,7 @@ public final class VirtualEntityManager {
             if (location.getWorld() == null) {
                 continue;
             }
-            double radiusSquared = DEFAULT_VIEW_RADIUS * DEFAULT_VIEW_RADIUS;
+            double radiusSquared = entity.viewRadius() * entity.viewRadius();
             for (Player player : location.getWorld().getPlayers()) {
                 boolean inRange = player.getLocation().distanceSquared(location) <= radiusSquared;
                 boolean isViewer = entity.hasViewer(player);

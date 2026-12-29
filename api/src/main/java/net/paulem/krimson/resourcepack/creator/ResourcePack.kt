@@ -1,7 +1,9 @@
 package net.paulem.krimson.resourcepack.creator
 
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import net.paulem.krimson.KrimsonPlugin
 import net.paulem.krimson.blocks.noteblock.NoteBlockState
 import net.paulem.krimson.blocks.noteblock.NoteBlockStates
 import net.paulem.krimson.items.CustomArmorItem
@@ -12,7 +14,9 @@ import net.paulem.krimson.items.PlainItem
 import net.paulem.krimson.models.blockbench.model.BlockbenchModelAssets
 import net.paulem.krimson.sounds.Sounds
 import net.paulem.krimson.ui.UIRegistry
+import net.paulem.krimson.ui.font.BitmapFont
 import net.paulem.krimson.ui.font.CustomFontUI
+import net.paulem.krimson.ui.font.Fonts
 import net.radstevee.packed.core.asset.impl.ResourceAssetResolutionStrategy
 import net.radstevee.packed.core.item.definition.BasicItem
 import net.radstevee.packed.core.item.definition.ItemDefinition
@@ -86,11 +90,81 @@ fun addBBModelAssets(outputDir: File, modelKey: String) {
             {
               "model": {
                 "type": "minecraft:model",
-                "model": "krimson:item/$modelKeySuffix"
+                "model": "krimson:item/$modelKeySuffix",
+                "tints": [{ "type": "minecraft:custom_model_data", "index": 0, "default": -1 }]
               }
             }
         """.trimIndent()
         File(definitionsDir, "$modelKeySuffix.json").writeText(definition)
+    }
+}
+
+/** Copie une ressource du plugin dans le pack. Renvoie `false`, avec un avertissement, si elle n'existe pas. */
+private fun copyResource(outputDir: File, path: String): Boolean {
+    val plugin = KrimsonPlugin.getInstance()
+    val stream = plugin.getResource(path)
+    if (stream == null) {
+        plugin.logger.warning("Missing resource: $path")
+        return false
+    }
+    val target = File(outputDir, path)
+    target.parentFile.mkdirs()
+    stream.use { input -> target.outputStream().use { input.copyTo(it) } }
+    return true
+}
+
+/** Écrit un `sounds.json` par namespace, et copie les `.ogg` correspondants. */
+fun writeSounds(outputDir: File) {
+    val byNamespace = HashMap<String, JsonObject>()
+    for (soundKey in Sounds.REGISTRY.keys()) {
+        val sound = Sounds.REGISTRY.getOrThrow(soundKey)
+        val files = JsonArray()
+        for (name in sound.fileNames) {
+            if (!copyResource(outputDir, "assets/${soundKey.namespace}/sounds/$name.ogg")) continue
+            files.add(JsonObject().apply {
+                addProperty("name", "${soundKey.namespace}:$name")
+                addProperty("stream", sound.isStream)
+            })
+        }
+        if (files.isEmpty) continue
+        byNamespace.getOrPut(soundKey.namespace) { JsonObject() }
+            .add(soundKey.key, JsonObject().apply { add("sounds", files) })
+    }
+    for ((namespace, sounds) in byNamespace) {
+        File(outputDir, "assets/$namespace").apply { mkdirs() }
+            .resolve("sounds.json").writeText(prettyGson.toJson(sounds))
+    }
+}
+
+/** Écrit la définition de chaque [BitmapFont] et copie ses images. */
+fun writeBitmapFonts(outputDir: File) {
+    for (fontKey in Fonts.REGISTRY.keys()) {
+        val font = Fonts.REGISTRY.getOrThrow(fontKey)
+        val providers = JsonArray()
+
+        val advances = JsonObject()
+        font.advances().forEach { (character, advance) -> advances.addProperty(character.toString(), advance) }
+        providers.add(JsonObject().apply {
+            addProperty("type", "space")
+            add("advances", advances)
+        })
+
+        for (sheet in font.sheets()) {
+            if (!copyResource(outputDir, font.resourcePath(sheet))) continue
+            val rows = JsonArray()
+            sheet.rows().forEach { rows.add(it) }
+            providers.add(JsonObject().apply {
+                addProperty("type", "bitmap")
+                addProperty("file", "${fontKey.namespace}:font/${sheet.texture()}.png")
+                addProperty("height", sheet.height())
+                addProperty("ascent", sheet.ascent())
+                add("chars", rows)
+            })
+        }
+
+        val fontFile = File(outputDir, "assets/${fontKey.namespace}/font/${fontKey.key}.json")
+        fontFile.parentFile.mkdirs()
+        fontFile.writeText(prettyGson.toJson(JsonObject().apply { add("providers", providers) }))
     }
 }
 
@@ -220,16 +294,6 @@ fun main(dataFolder: File, packFormat: Int): File {
         }
     }
 
-    // Register sounds from the Krimson API registry
-    val soundList = pack.addSounds("krimson") {
-        for (namespacedKey in Sounds.REGISTRY.keys()) {
-            val sound = Sounds.REGISTRY.getOrThrow(namespacedKey)
-            add(Key(sound.key.namespace, sound.key.key)) {
-                // The packed library will resolve assets/krimson/sounds/<key>.ogg from classpath
-            }
-        }
-    }
-
     // Generate custom font definitions for font-based UIs
     for (namespacedKey in UIRegistry.REGISTRY.keys()) {
         val ui = UIRegistry.REGISTRY.getOrThrow(namespacedKey)
@@ -260,6 +324,10 @@ fun main(dataFolder: File, packFormat: Int): File {
     for (modelKey in BlockbenchModelAssets.REGISTRY.keys) {
         addBBModelAssets(tmpDir, modelKey)
     }
+
+    // Sons et polices bitmap : écrits à la main, la lib ne gérant ni le streaming ni les espaces négatifs
+    writeSounds(tmpDir)
+    writeBitmapFonts(tmpDir)
 
     // 3. Blockstates du noteblock : c'est ce fichier qui fait apparaître les blocs custom
     writeNoteBlockStates(tmpDir)

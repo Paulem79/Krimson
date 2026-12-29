@@ -3,7 +3,6 @@ package net.paulem.krimson.models.blockbench.model;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.paulem.krimson.models.blockbench.rig.RigPart;
-import net.paulem.krimson.resourcepack.creator.ParentModel;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -11,31 +10,32 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Bakes a {@link BbModel}'s geometry and textures into vanilla item models, the same way
- * {@code tools/generate_pack.py} used to do offline. Doing this at runtime, when the
- * model is loaded, is what lets the resource pack be generated and served to players
- * without anyone needing to build or install one by hand beforehand.
+ * Bakes a {@link BbModel}'s geometry and textures into vanilla item models. Doing this at
+ * runtime, when the model is loaded, is what lets the resource pack be generated and served
+ * to players without anyone needing to build or install one by hand beforehand.
  *
  * <h2>Parts</h2>
  * A cube can't be individually animated by the client — only a whole {@code ItemDisplay}
  * can be moved — so cubes are grouped into rigid "parts" that each become one item model
- * and one display entity. Every cube that shares a bone <b>and</b> a cube-level
- * rotation/pivot moves together, so it can share a part; this mirrors exactly how
- * {@code generate_pack.py} grouped cubes, so models baked this way behave identically to
- * ones baked by the old offline tool.
+ * and one display entity. Every cube of a bone that is unrotated, or rotated in a way the
+ * vanilla element format can express (one axis, by 22.5 or 45 degrees), shares one part.
+ * Any other rotation needs a part of its own, turned by the display's transformation.
  *
  * <h2>Coordinates</h2>
  * A part's cubes are recentred so the geometry's bounding-box centre lands on model
  * coordinate (8,8,8) — where an {@code ItemDisplay}'s origin renders. {@link RigPart}
  * then carries that original centre (in the model's absolute Blockbench-unit space) so
- * {@code ModelInstance} can place the display correctly at runtime; the cube-level
- * rotation/pivot are carried the same way rather than being baked into the vanilla
- * element json, since vanilla only allows one axis at a snapped angle, but the plugin can
- * apply the true rotation itself via the display's transformation matrix.
+ * {@code ModelInstance} can place the display correctly at runtime.
+ *
+ * <h2>Size</h2>
+ * Vanilla refuses to load a model with a coordinate outside [-16, 32]. A part larger than
+ * that is baked smaller, and {@link BakedPart#scale()} tells the display how much to grow it.
  */
 public final class BbModelBaker {
     private static final String[] FACE_NAMES = {"north", "east", "south", "west", "up", "down"};
     private static final float ROUND_EPSILON = 1.0E-4F;
+    /** Furthest a coordinate may be from the centre: vanilla's [-16, 32] range around 8. */
+    private static final float MAX_EXTENT = 24.0F;
 
     private BbModelBaker() {
     }
@@ -43,7 +43,7 @@ public final class BbModelBaker {
     /** One rigid group of cubes, ready to become one item model and one display entity. */
     public record BakedPart(String id, String bone, JsonObject itemModelJson,
                             float[] center, float[] rotation, float[] pivot,
-                            boolean visibleByDefault) {
+                            float scale, boolean visibleByDefault) {
     }
 
     /** Everything {@code ResourcePack.kt} needs to fold this model into the pack. */
@@ -69,10 +69,10 @@ public final class BbModelBaker {
         }
 
         List<BakedPart> parts = new ArrayList<>();
-        List<String> warnings = new ArrayList<>();
+        List<String> warnings = new ArrayList<>(model.warnings);
         int ordinal = 0;
         for (PartAccumulator accumulator : bySignature.values()) {
-            BakedPart part = bakePart(accumulator, modelBaseName, ordinal, textureKeys, model, warnings);
+            BakedPart part = bakePart(accumulator, modelBaseName, ordinal, textureKeys, model);
             if (part != null) {
                 parts.add(part);
                 ordinal++;
@@ -98,10 +98,10 @@ public final class BbModelBaker {
 
     private static void collectParts(BbBone bone, Map<String, PartAccumulator> bySignature) {
         for (BbCube cube : bone.cubes) {
-            boolean rotated = hasRotation(cube.rotation);
-            float[] rotation = rotated ? cube.rotation : new float[3];
-            float[] pivot = rotated ? cube.origin : new float[3];
-            String signature = bone.name + "|" + key(rotation) + "|" + key(pivot);
+            boolean ownPart = hasRotation(cube.rotation) && elementAxis(cube.rotation) < 0;
+            float[] rotation = ownPart ? cube.rotation : new float[3];
+            float[] pivot = ownPart ? cube.origin : new float[3];
+            String signature = bone.name + "|" + key(rotation) + "|" + key(pivot) + "|" + cube.visible;
 
             PartAccumulator accumulator = bySignature.computeIfAbsent(signature,
                     ignored -> new PartAccumulator(bone.name, rotation, pivot));
@@ -117,6 +117,22 @@ public final class BbModelBaker {
                 || Math.abs(rotation[2]) > ROUND_EPSILON;
     }
 
+    /** The axis (0-2) of a rotation the vanilla element format can hold, or -1 if it cannot. */
+    private static int elementAxis(float[] rotation) {
+        int axis = -1;
+        for (int i = 0; i < 3; i++) {
+            if (Math.abs(rotation[i]) <= ROUND_EPSILON) {
+                continue;
+            }
+            float steps = Math.abs(rotation[i]) / 22.5F;
+            if (axis >= 0 || (Math.abs(steps - 1.0F) > ROUND_EPSILON && Math.abs(steps - 2.0F) > ROUND_EPSILON)) {
+                return -1;
+            }
+            axis = i;
+        }
+        return axis;
+    }
+
     private static String key(float[] v) {
         return Math.round(v[0] * 1000.0F) + "," + Math.round(v[1] * 1000.0F) + ","
                 + Math.round(v[2] * 1000.0F);
@@ -125,7 +141,7 @@ public final class BbModelBaker {
     // ------------------------------------------------------------------ per-part bake
 
     private static BakedPart bakePart(PartAccumulator accumulator, String modelBaseName, int ordinal,
-                                      List<String> textureKeys, BbModel model, List<String> warnings) {
+                                      List<String> textureKeys, BbModel model) {
         float[] minimum = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
         float[] maximum = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
         for (BbCube cube : accumulator.cubes) {
@@ -143,9 +159,15 @@ public final class BbModelBaker {
                 (minimum[2] + maximum[2]) / 2.0F,
         };
 
+        float extent = 0.0F;
+        for (int axis = 0; axis < 3; axis++) {
+            extent = Math.max(extent, (maximum[axis] - minimum[axis]) / 2.0F);
+        }
+        float bakedScale = extent > MAX_EXTENT ? MAX_EXTENT / extent : 1.0F;
+
         JsonArray elements = new JsonArray();
         for (BbCube cube : accumulator.cubes) {
-            JsonObject elementJson = cubeToJson(cube, center, textureKeys.size(), model, warnings);
+            JsonObject elementJson = cubeToJson(cube, center, bakedScale, model);
             if (elementJson != null) {
                 elements.add(elementJson);
             }
@@ -157,7 +179,6 @@ public final class BbModelBaker {
         String id = modelBaseName + "_p" + String.format("%02d", ordinal);
 
         JsonObject itemModel = new JsonObject();
-        itemModel.addProperty("parent", ParentModel.GENERATED.getParent());
         JsonObject texturesJson = new JsonObject();
         for (int i = 0; i < textureKeys.size(); i++) {
             texturesJson.addProperty("tex" + i, "krimson:block/" + textureKeys.get(i));
@@ -171,7 +192,7 @@ public final class BbModelBaker {
         boolean visibleByDefault = accumulator.cubes.stream().anyMatch(cube -> cube.visible);
 
         return new BakedPart(id, accumulator.bone, itemModel, center, accumulator.rotation,
-                accumulator.pivot, visibleByDefault);
+                accumulator.pivot, 1.0F / bakedScale, visibleByDefault);
     }
 
     private static void bounds(BbCube cube, float[] outLow, float[] outHigh) {
@@ -183,36 +204,25 @@ public final class BbModelBaker {
         }
     }
 
-    private static JsonObject cubeToJson(BbCube cube, float[] center, int textureCount,
-                                         BbModel model, List<String> warnings) {
-        float[] low = new float[3];
-        float[] high = new float[3];
-        bounds(cube, low, high);
-
-        float[] from = new float[3];
-        float[] to = new float[3];
-        for (int axis = 0; axis < 3; axis++) {
-            from[axis] = low[axis] - center[axis] + 8.0F;
-            to[axis] = high[axis] - center[axis] + 8.0F;
-        }
-        checkRange(from, warnings);
-        checkRange(to, warnings);
-
+    private static JsonObject cubeToJson(BbCube cube, float[] center, float bakedScale, BbModel model) {
         JsonObject faces = new JsonObject();
         for (String faceName : FACE_NAMES) {
             BbCube.Face face = cube.faces.get(faceName);
-            if (face == null || face.uvPixels == null || face.textureIndex < 0) {
+            if (face == null || face.uvPixels == null || face.textureIndex < 0 || model.textures.isEmpty()) {
                 continue;
             }
-            int index = Math.max(0, Math.min(textureCount - 1, face.textureIndex));
+            int index = Math.min(model.textures.size() - 1, face.textureIndex);
+            BbModel.BbTexture texture = model.textures.get(index);
             JsonObject faceJson = new JsonObject();
             JsonArray uv = new JsonArray();
-            uv.add(round(face.uvPixels[0] * 16.0F / model.textureWidth));
-            uv.add(round(face.uvPixels[1] * 16.0F / model.textureHeight));
-            uv.add(round(face.uvPixels[2] * 16.0F / model.textureWidth));
-            uv.add(round(face.uvPixels[3] * 16.0F / model.textureHeight));
+            uv.add(round(face.uvPixels[0] * 16.0F / texture.uvWidth));
+            uv.add(round(face.uvPixels[1] * 16.0F / texture.uvHeight));
+            uv.add(round(face.uvPixels[2] * 16.0F / texture.uvWidth));
+            uv.add(round(face.uvPixels[3] * 16.0F / texture.uvHeight));
             faceJson.add("uv", uv);
             faceJson.addProperty("texture", "#tex" + index);
+            // Lets the rig tint the whole model at runtime, e.g. the red flash of a hurt mob.
+            faceJson.addProperty("tintindex", 0);
             if (face.rotation != 0) {
                 faceJson.addProperty("rotation", face.rotation);
             }
@@ -222,19 +232,35 @@ public final class BbModelBaker {
             return null;
         }
 
+        float[] low = new float[3];
+        float[] high = new float[3];
+        bounds(cube, low, high);
+
         JsonObject elementJson = new JsonObject();
-        elementJson.add("from", vec3(from));
-        elementJson.add("to", vec3(to));
+        elementJson.add("from", vec3(toModelSpace(low, center, bakedScale)));
+        elementJson.add("to", vec3(toModelSpace(high, center, bakedScale)));
+        int axis = elementAxis(cube.rotation);
+        if (axis >= 0) {
+            JsonObject rotation = new JsonObject();
+            rotation.add("origin", vec3(toModelSpace(cube.origin, center, bakedScale)));
+            rotation.addProperty("axis", String.valueOf("xyz".charAt(axis)));
+            rotation.addProperty("angle", cube.rotation[axis]);
+            elementJson.add("rotation", rotation);
+        }
+        if (cube.lightEmission > 0) {
+            elementJson.addProperty("light_emission", cube.lightEmission);
+            elementJson.addProperty("shade", false);
+        }
         elementJson.add("faces", faces);
         return elementJson;
     }
 
-    private static void checkRange(float[] v, List<String> warnings) {
+    private static float[] toModelSpace(float[] point, float[] center, float bakedScale) {
+        float[] out = new float[3];
         for (int axis = 0; axis < 3; axis++) {
-            if (v[axis] < -16.0F || v[axis] > 32.0F) {
-                warnings.add("element coordinate " + v[axis] + " outside vanilla's [-16, 32] range");
-            }
+            out[axis] = (point[axis] - center[axis]) * bakedScale + 8.0F;
         }
+        return out;
     }
 
     private static JsonArray vec3(float[] v) {

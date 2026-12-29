@@ -17,13 +17,10 @@ import org.joml.Vector3f;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 
 public class BlockbenchDisplayModel implements Model<ModelInstance, Location, ModelInstance> {
     @Getter
     private final NamespacedKey key;
-    @Getter
-    private final Function<BbBone, Float> rotYAdderFunction;
 
     @Getter
     private BbModel model;
@@ -33,12 +30,7 @@ public class BlockbenchDisplayModel implements Model<ModelInstance, Location, Mo
     private RigManager rigs;
 
     public BlockbenchDisplayModel(NamespacedKey key) {
-        this(key, b -> 0.0f);
-    }
-
-    public BlockbenchDisplayModel(NamespacedKey key, Function<BbBone, Float> rotYAdderFunction) {
         this.key = key;
-        this.rotYAdderFunction = rotYAdderFunction;
 
         if (!loadAssets()) {
             KrimsonPlugin.getInstance().getLogger().severe("Could not load or bake the model for " + key);
@@ -97,7 +89,8 @@ public class BlockbenchDisplayModel implements Model<ModelInstance, Location, Mo
                 assets.itemModels.put(part.id(), part.itemModelJson());
                 rigParts.add(new RigPart(part.id(), part.bone(),
                         new NamespacedKey(key.getNamespace(), part.id()),
-                        part.center(), part.rotation(), part.pivot(), part.visibleByDefault()));
+                        part.center(), part.rotation(), part.pivot(), part.scale(),
+                        part.visibleByDefault()));
             }
             BlockbenchModelAssets.register(key.toString(), assets);
 

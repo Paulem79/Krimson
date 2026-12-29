@@ -2,8 +2,10 @@ package net.paulem.krimson.mobs.listeners;
 
 import net.paulem.krimson.mobs.CustomMobInstance;
 import net.paulem.krimson.mobs.CustomMobs;
+import net.paulem.krimson.mobs.ai.Targeting;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Mob;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -11,6 +13,8 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Drives the animation controller from real gameplay events, and keeps a custom mob's
@@ -20,12 +24,9 @@ import org.bukkit.event.entity.EntityTargetEvent;
  */
 public final class CustomMobListener implements Listener {
 
-    @EventHandler(ignoreCancelled = true)
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
     public void onDamage(EntityDamageEvent event) {
-        if (!(event.getEntity() instanceof LivingEntity living)) {
-            return;
-        }
-        CustomMobInstance instance = CustomMobs.manager().instanceOf(living);
+        CustomMobInstance instance = CustomMobs.manager().instanceOf(event.getEntity());
         if (instance == null) {
             return;
         }
@@ -33,26 +34,34 @@ public final class CustomMobListener implements Listener {
 
         // Bukkit-only replacement for vanilla's HurtByTargetGoal: retaliate against whoever
         // just hit us, taking over from whatever KrimsonGoal was targeting before.
-        if (living instanceof Mob mob && event instanceof EntityDamageByEntityEvent damageByEntity
-                && damageByEntity.getDamager() instanceof LivingEntity attacker) {
-            mob.setTarget(attacker);
+        if (event instanceof EntityDamageByEntityEvent byEntity) {
+            LivingEntity attacker = attackerOf(byEntity.getDamager());
+            if (attacker != null && attacker != instance.entity() && Targeting.isTargetable(attacker)) {
+                instance.entity().setTarget(attacker);
+            }
         }
     }
 
-    @EventHandler
+    private static @Nullable LivingEntity attackerOf(Entity damager) {
+        if (damager instanceof Projectile projectile) {
+            return projectile.getShooter() instanceof LivingEntity shooter ? shooter : null;
+        }
+        return damager instanceof LivingEntity living ? living : null;
+    }
+
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGHEST)
     public void onDeath(EntityDeathEvent event) {
         CustomMobInstance instance = CustomMobs.manager().instanceOf(event.getEntity());
-        if (instance == null) {
-            return;
+        if (instance != null) {
+            instance.type().onDeath().accept(event);
+            CustomMobs.manager().handleDeath(instance);
         }
-        instance.triggerDeath();
+    }
 
-        float delaySeconds = instance.type().despawnAfterDeathSeconds();
-        long delayTicks = Math.max(1L, Math.round(delaySeconds * 20.0F));
-        event.getEntity().getServer().getScheduler().runTaskLater(
-                net.paulem.krimson.KrimsonPlugin.getInstance(),
-                () -> CustomMobs.manager().remove(event.getEntity(), false),
-                delayTicks);
+    /** Neither the goals nor the rig are saved with a mob: give them back when it returns. */
+    @EventHandler
+    public void onEntitiesLoad(EntitiesLoadEvent event) {
+        event.getEntities().forEach(CustomMobs.manager()::restore);
     }
 
     /**

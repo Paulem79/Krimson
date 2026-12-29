@@ -4,6 +4,7 @@ import net.paulem.krimson.KrimsonAPI;
 import net.paulem.krimson.KrimsonPlugin;
 import net.paulem.krimsontest.blocks.PluginBlocks;
 import net.paulem.krimsontest.commands.UICommand;
+import net.paulem.krimsontest.fonts.PluginFonts;
 import net.paulem.krimsontest.items.PluginItems;
 import net.paulem.krimsontest.mobs.PluginMobs;
 import net.paulem.krimsontest.models.PluginModels;
@@ -60,6 +61,7 @@ public class TestPlugin extends KrimsonPlugin<TestPlugin> implements Listener {
     @Override
     public void initSounds() {
         PluginSounds.init();
+        PluginFonts.init();
     }
 
     @Override

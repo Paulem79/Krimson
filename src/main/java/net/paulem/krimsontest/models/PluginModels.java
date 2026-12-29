@@ -21,13 +21,11 @@ public class PluginModels {
     );
 
     public static final BlockbenchDisplayModel THE_WORLD = Models.registerModel("the_world",
-            identifier -> new BlockbenchDisplayModel(identifier, bone -> {
-                // Compensation de 180° si c'est le groupe body principal
-                if ("body".equalsIgnoreCase(bone.name)) {
-                    return 180.0F;
-                }
-                return 0.0F;
-            })
+            BlockbenchDisplayModel::new
+    );
+
+    public static final BlockbenchDisplayModel CRIMSON_TYRANT = Models.registerModel("crimson_tyrant",
+            BlockbenchDisplayModel::new
     );
 
     public static void init() {

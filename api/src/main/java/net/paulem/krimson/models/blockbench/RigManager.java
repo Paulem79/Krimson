@@ -72,7 +72,9 @@ public final class RigManager {
                 broken.add(entry.getKey());
                 continue;
             }
-            updates += instance.tick(delta);
+            if (!instance.isOwnerTicked()) {
+                updates += instance.tick(delta);
+            }
         }
         for (UUID id : broken) {
             ModelInstance instance = instances.remove(id);
@@ -86,7 +88,9 @@ public final class RigManager {
     /** Spawns a rig */
     public ModelInstance spawnFor(Location location) {
         ModelInstance instance = new ModelInstance(model, manifest, location, location.getYaw(), carrier,
-                periodTicks, originOffset);
+                // One tick more than the update period: the client always has somewhere to
+                // interpolate to, even when a packet arrives a little late.
+                periodTicks + 1, originOffset);
         instance.spawn();
         instances.put(instance.id, instance);
         return instance;

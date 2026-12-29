@@ -1,10 +1,12 @@
 package net.paulem.krimson.packets.entity;
 
 import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.manager.player.PlayerManager;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBundle;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
@@ -31,6 +33,7 @@ public abstract class VirtualEntity {
     protected final Set<UUID> viewers = new HashSet<>();
 
     protected Location location;
+    private double viewRadius = VirtualEntityManager.DEFAULT_VIEW_RADIUS;
 
     protected VirtualEntity(EntityType type, Location location) {
         this.type = type;
@@ -47,6 +50,15 @@ public abstract class VirtualEntity {
 
     public Location location() {
         return location.clone();
+    }
+
+    /** How far away, in blocks, players are sent this entity. */
+    public double viewRadius() {
+        return viewRadius;
+    }
+
+    public void setViewRadius(double viewRadius) {
+        this.viewRadius = viewRadius;
     }
 
     public Set<UUID> viewers() {
@@ -93,14 +105,40 @@ public abstract class VirtualEntity {
     }
 
     public void teleport(Location location) {
+        broadcast(teleportPacket(location));
+    }
+
+    /** Moves the entity and returns the packet that says so, for callers that batch their own. */
+    public PacketWrapper<?> teleportPacket(Location location) {
         this.location = location.clone();
-        WrapperPlayServerEntityTeleport packet = new WrapperPlayServerEntityTeleport(
+        return new WrapperPlayServerEntityTeleport(
                 entityId,
                 new Vector3d(location.getX(), location.getY(), location.getZ()),
                 location.getYaw(),
                 location.getPitch(),
                 false);
-        broadcast(packet);
+    }
+
+    /**
+     * Sends {@code packets} to this entity's viewers as one bundle, which the client applies
+     * within a single frame: the many displays of a model never appear half-updated.
+     */
+    public void broadcastBundle(List<PacketWrapper<?>> packets) {
+        if (packets.isEmpty()) {
+            return;
+        }
+        PlayerManager players = PacketEvents.getAPI().getPlayerManager();
+        for (UUID viewerId : viewers) {
+            Player player = org.bukkit.Bukkit.getPlayer(viewerId);
+            if (player == null) {
+                continue;
+            }
+            players.writePacket(player, new WrapperPlayServerBundle());
+            for (PacketWrapper<?> packet : packets) {
+                players.writePacket(player, packet);
+            }
+            players.sendPacket(player, new WrapperPlayServerBundle());
+        }
     }
 
     protected void broadcast(PacketWrapper<?> packet) {

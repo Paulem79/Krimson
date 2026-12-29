@@ -18,9 +18,10 @@ public final class BbModel {
 
     /** Raw PNG textures embedded in the .bbmodel, in declaration order. */
     public final List<BbTexture> textures = new ArrayList<>();
-    /** UV space the face coordinates are expressed in; defaults match Blockbench's own default. */
-    public int textureWidth = 16;
-    public int textureHeight = 16;
+    /** Named points authored in Blockbench, e.g. the tip of a sword or the inside of a mouth. */
+    public final Map<String, Locator> locators = new LinkedHashMap<>();
+    /** Things in the file that could not be honoured, worth telling the model's author about. */
+    public final List<String> warnings = new ArrayList<>();
 
     public BbModel(BlockbenchDisplayModel parent) {
         this.parent = parent;
@@ -34,10 +35,24 @@ public final class BbModel {
     public static final class BbTexture {
         public final String name;
         public final byte[] pngBytes;
+        /** UV space faces using this texture are expressed in; each texture may have its own. */
+        public final float uvWidth;
+        public final float uvHeight;
 
-        public BbTexture(String name, byte[] pngBytes) {
+        public BbTexture(String name, byte[] pngBytes, float uvWidth, float uvHeight) {
             this.name = name;
             this.pngBytes = pngBytes;
+            this.uvWidth = uvWidth;
+            this.uvHeight = uvHeight;
         }
+    }
+
+    /**
+     * A Blockbench locator: a point that follows a bone.
+     *
+     * @param bone     the bone it is attached to
+     * @param position rest position in the model's absolute space, in Blockbench units
+     */
+    public record Locator(String bone, float[] position) {
     }
 }

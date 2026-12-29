@@ -36,15 +36,28 @@ import java.util.Map;
  * every rig on every tick.
  */
 public final class BoneSolver {
+    private static final float MIN_SCALE = 1.0E-3F;
+
     private final BbModel model;
     private final Map<String, Matrix4f> world = new HashMap<>();
     private final float[] pose = new float[AnimationPlayer.STRIDE];
+
+    private String lookBone;
+    private float lookYaw;
+    private float lookPitch;
 
     public BoneSolver(BbModel model) {
         this.model = model;
         for (String name : model.bones.keySet()) {
             world.put(name, new Matrix4f());
         }
+    }
+
+    /** Turns one bone on top of its animation; positive is right and down, as in Minecraft. */
+    public void setLook(String bone, float yaw, float pitch) {
+        this.lookBone = bone;
+        this.lookYaw = yaw;
+        this.lookPitch = pitch;
     }
 
     /**
@@ -82,13 +95,19 @@ public final class BoneSolver {
         float rotY = bone.rotation[1] + pose[AnimationPlayer.ROT + 1];
         float rotZ = bone.rotation[2] + pose[AnimationPlayer.ROT + 2];
 
-        rotY += model.parent.getRotYAdderFunction().apply(bone);
 
+        if (bone.name.equals(lookBone)) {
+            // Yaw first, about the upright axis, so a tilted neck does not roll the head.
+            rotateZyx(out, 0.0F, -lookYaw, 0.0F);
+            rotX -= lookPitch;
+        }
         rotateZyx(out, rotX, rotY, rotZ);
 
-        float sx = pose[AnimationPlayer.SCALE];
-        float sy = pose[AnimationPlayer.SCALE + 1];
-        float sz = pose[AnimationPlayer.SCALE + 2];
+        // Never quite zero, as in Blockbench: a flattened matrix has lost its rotation, and the
+        // part would spin wildly on its way back.
+        float sx = Math.max(MIN_SCALE, pose[AnimationPlayer.SCALE]);
+        float sy = Math.max(MIN_SCALE, pose[AnimationPlayer.SCALE + 1]);
+        float sz = Math.max(MIN_SCALE, pose[AnimationPlayer.SCALE + 2]);
         if (sx != 1.0F || sy != 1.0F || sz != 1.0F) {
             out.scale(sx, sy, sz);
         }
