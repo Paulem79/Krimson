@@ -101,6 +101,7 @@ public class CustomArmorItem extends CustomItem {
 
         if (meta != null) {
             meta.getPersistentDataContainer().set(Keys.IDENTIFIER.key(), Keys.IDENTIFIER.type(), getKey().toString());
+            ItemUtils.setDefaultName(meta, getKey());
 
             for (CustomToolItem.AttributeModifierEntry entry : attributeModifiers) {
                 meta.addAttributeModifier(entry.attribute(), entry.toBukkitModifier(getKey()));

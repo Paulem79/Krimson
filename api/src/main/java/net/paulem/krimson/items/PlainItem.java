@@ -39,6 +39,7 @@ public class PlainItem extends CustomItem {
 
         if (meta != null) {
             meta.getPersistentDataContainer().set(Keys.IDENTIFIER.key(), Keys.IDENTIFIER.type(), getKey().toString());
+            ItemUtils.setDefaultName(meta, getKey());
 
             if (extraMeta != null) {
                 extraMeta.accept(meta);

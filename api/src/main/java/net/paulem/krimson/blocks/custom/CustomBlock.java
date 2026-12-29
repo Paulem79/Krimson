@@ -441,6 +441,7 @@ public class CustomBlock implements RegistryKey<NamespacedKey> {
             // Utilisation directe des propriétés du record DataKey pour le PDC natif de Bukkit
             pdc.set(Keys.IDENTIFIER.key(), Keys.IDENTIFIER.type(), key.toString());
 
+            ItemUtils.setDefaultName(stackItemMeta, key);
             if(this.meta != null) this.meta.accept(stackItemMeta);
             stack.setItemMeta(stackItemMeta);
         }

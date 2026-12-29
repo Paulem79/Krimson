@@ -1,5 +1,6 @@
 package net.paulem.krimson.listeners;
 
+import net.kyori.adventure.text.Component;
 import net.paulem.krimson.KrimsonPlugin;
 import net.paulem.krimson.items.CustomItem;
 import org.bukkit.NamespacedKey;
@@ -15,6 +16,8 @@ import org.bukkit.persistence.PersistentDataContainer;
 import net.paulem.krimson.constants.Keys;
 import net.paulem.krimson.items.Items;
 
+import java.util.Objects;
+
 public class MigrationListener implements Listener {
     private static void migrateInventory(HumanEntity player, Inventory inventory) {
         boolean hasMigrated = false;
@@ -29,7 +32,7 @@ public class MigrationListener implements Listener {
             String identifier = pdc.get(Keys.IDENTIFIER.key(), Keys.IDENTIFIER.type());
 
             if (identifier == null) {
-                return;
+                continue;
             }
 
             NamespacedKey key = NamespacedKey.fromString(identifier);
@@ -41,15 +44,24 @@ public class MigrationListener implements Listener {
 
             CustomItem customItem = Items.REGISTRY.getOrThrow(key);
 
-            ItemStack toGive = customItem.getItemStack();
-            toGive.setAmount(item.getAmount());
+            ItemMeta reference = customItem.getItemStack().getItemMeta();
 
-            if (!toGive.equals(item)) {
-                inventory.setItem(i, toGive);
+            // Only the name and model follow the reference: everything else (damage, enchantments, anvil
+            // rename, amount, ...) belongs to this particular stack and must survive.
+            Component itemName = reference.hasItemName() ? reference.itemName() : null;
+            Component currentName = meta.hasItemName() ? meta.itemName() : null;
 
-                hasMigrated = true;
-                KrimsonPlugin.getInstance().getLogger().info("Migrated item: " + item.getType() + " for player: " + player.getName() + " to his new reference.");
+            if (Objects.equals(itemName, currentName) && Objects.equals(reference.getItemModel(), meta.getItemModel())) {
+                continue;
             }
+
+            meta.itemName(itemName);
+            meta.setItemModel(reference.getItemModel());
+            item.setItemMeta(meta);
+            inventory.setItem(i, item);
+
+            hasMigrated = true;
+            KrimsonPlugin.getInstance().getLogger().info("Migrated item: " + item.getType() + " for player: " + player.getName() + " to his new reference.");
         }
 
         if (hasMigrated) {
