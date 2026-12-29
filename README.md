@@ -28,7 +28,7 @@ Any contribution is welcome!
   - [x] Bosses (entrance, boss bar, music, phases, death)
 - [x] Custom sounds (variants, streaming)
 - [x] Hand-drawn bitmap fonts and animated titles
-- [ ] Custom GUI
+- [x] Custom GUI
 - [x] Custom HUD
 - [x] Custom items
 - [ ] Custom enchantments?
@@ -66,6 +66,50 @@ CustomMobs.register("my_boss", key -> CustomMobType.builder(key, IronGolem.class
 For a complete fight (entrance, hand-drawn title, music, six attacks, phases and death), see
 [`CrimsonTyrant`](src/main/java/net/paulem/krimsontest/mobs/tyrant/CrimsonTyrant.java), and try it with
 `/custommob spawn crimson_tyrant`.
+
+## Custom GUIs
+
+`/krimson gui` opens the creative inventory for your custom items: vanilla's tabs, search and clicks. Add a tab from
+`initUIs()`:
+
+```java
+CreativeTabs.register("tin", Component.text("Tin"), PluginItems.TIN_INGOT::getItemStack,
+        item -> item.getKey().getKey().contains("tin"));
+```
+
+To make your own, extend `CustomGui`. Its look is an image drawn in the title: register it as a glyph of a `BitmapFont`,
+and place it with a `GuiCanvas`. The client still draws its own chest behind, so the image must be opaque where it matters.
+
+```java
+// With your other fonts, registered from initSounds(): assets/<namespace>/textures/font/shop.png, 176x222 for 6 rows
+public static final BitmapFont SHOP = Fonts.register("shop",
+        key -> BitmapFont.builder(key).sheet("shop", 222, GuiCanvas.ascent(0), "\uE100").build());
+```
+
+```java
+public class ShopGui extends CustomGui {
+    private int bought;
+
+    public ShopGui(Player viewer) {
+        super(viewer, 6);
+    }
+
+    @Override
+    protected Component title() {
+        return new GuiCanvas(PluginFonts.SHOP).draw(0, '\uE100').title(Component.text("Bought: " + bought));
+    }
+
+    @Override
+    protected void draw() {
+        button(22, PluginItems.ONYX_GEM.getItemStack(), click -> {
+            bought++;
+            refresh(); // redraws the buttons and the title, without moving the mouse
+        });
+    }
+}
+```
+
+Open it with `new ShopGui(player).open()`. `TextPrompt` asks the player for a line of text.
 
 ## Showcases
 ![Karmazoth, the Crimson Tyrant, firing shards from its halo](assets/crimson-tyrant.webp)

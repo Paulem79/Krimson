@@ -1,6 +1,6 @@
 package net.paulem.krimson.commands;
 
-import net.paulem.krimson.inventories.gui.KrimsonCommandGui;
+import net.paulem.krimson.ui.gui.creative.CreativeGui;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -60,7 +60,7 @@ public class CommandKrimson implements TabExecutor {
                     sender.sendMessage("§aDon de 1x " + item.getKey());
                 }
                 case "gui" -> {
-                    KrimsonCommandGui.invoke(player);
+                    new CreativeGui(player).open();
                 }
                 case "fill" -> {
                     if (args.length < 5) {

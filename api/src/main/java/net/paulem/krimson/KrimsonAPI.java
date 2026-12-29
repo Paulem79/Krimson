@@ -11,10 +11,15 @@ import net.paulem.krimson.listeners.*;
 import net.paulem.krimson.mobs.CustomMobs;
 import net.paulem.krimson.mobs.listeners.CustomMobListener;
 import net.paulem.krimson.packets.entity.VirtualEntityManager;
+import net.paulem.krimson.ui.gui.CustomGui;
+import net.paulem.krimson.ui.gui.TextPrompt;
+import net.paulem.krimson.ui.gui.creative.CreativeGui;
+import net.paulem.krimson.ui.gui.creative.CreativeTabs;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.block.Block;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -83,8 +88,11 @@ public class KrimsonAPI<T extends KrimsonPlugin<T>> implements Listener {
         plugin.initMobs();
         CustomMobs.REGISTRY.freeze();
         CustomMobs.init();
+        // Must run before initSounds(): that's where plugins freeze the font registry.
+        CreativeGui.init();
         plugin.initSounds();
         plugin.initUIs();
+        CreativeTabs.REGISTRY.freeze();
 
         // Events
         PluginManager pluginManager = Bukkit.getPluginManager();
@@ -97,6 +105,7 @@ public class KrimsonAPI<T extends KrimsonPlugin<T>> implements Listener {
         pluginManager.registerEvents(new CustomMobListener(), plugin);
         pluginManager.registerEvents(new MiningListener(), plugin);
         pluginManager.registerEvents(new CustomToolArmorListener(), plugin);
+        pluginManager.registerEvents(new CustomGuiListener(), plugin);
         // Registered last on purpose: it denies note block interactions, and the listeners above must get
         // their turn at the same priority first.
         pluginManager.registerEvents(new NoteBlockListener(), plugin);
@@ -156,6 +165,14 @@ public class KrimsonAPI<T extends KrimsonPlugin<T>> implements Listener {
     }
 
     public void stop() {
+        // Nothing protects their content anymore
+        TextPrompt.closeAll();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (player.getOpenInventory().getTopInventory().getHolder() instanceof CustomGui) {
+                player.closeInventory();
+            }
+        }
+
         packHosting.stop();
         CustomMobs.shutdown();
         MiningManager.getInstance().stop();
